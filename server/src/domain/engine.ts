@@ -339,6 +339,7 @@ function setStage(ctx: Ctx, stage: Stage): void {
 
 function resolveMode(ctx: Ctx): void {
   const { s, cfg } = ctx;
+  expireStuckEmergencies(ctx);
   s.emergency = findEmergency(s, cfg);
   const mode: Mode = s.degradedReason ? 'DEGRADED' : s.emergency ? 'EMERGENCY' : s.manual ? 'MANUAL' : 'AUTOMATIC';
   if (mode !== s.mode) {
@@ -360,6 +361,19 @@ function findEmergency(s: JunctionState, cfg: JunctionConfig) {
     }
   }
   return found ? { vehicleId: found.vehicleId, direction: found.direction, phaseId: found.phaseId } : null;
+}
+
+// If an emergency vehicle's CLEARED event is lost it would hold the junction forever and starve
+// everyone else. After the max hold we drop it from the queue and log it so an operator can check.
+function expireStuckEmergencies(ctx: Ctx): void {
+  const { s, cfg } = ctx;
+  const maxHold = cfg.timing.emergencyMaxHoldMs ?? 120_000;
+  for (const [direction, q] of Object.entries(s.queues)) {
+    const stuck = q.filter((v) => v.vehicleType === 'EMERGENCY' && ctx.now - v.arrivedAt >= maxHold);
+    if (!stuck.length) continue;
+    s.queues[direction] = q.filter((v) => !stuck.includes(v));
+    for (const v of stuck) ctx.log('EMERGENCY_HOLD_EXPIRED', { vehicleId: v.vehicleId, heldMs: ctx.now - v.arrivedAt }, direction);
+  }
 }
 
 function checkManualExpiry(ctx: Ctx): void {

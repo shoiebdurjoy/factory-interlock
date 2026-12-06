@@ -10,6 +10,7 @@ export const DEFAULT_TIMING: Timing = {
   starvationMs: 60_000,
   manualDefaultMs: 60_000,
   manualMaxMs: 300_000,
+  emergencyMaxHoldMs: 120_000,
 };
 
 export const DEFAULT_WEIGHTS: Weights = {

@@ -331,4 +331,19 @@ describe('regressions found in review', () => {
     sim.advance(12_000);
     expect(sim.green().sort()).toEqual(['NORTH', 'SOUTH']);
   });
+
+  it('drops an emergency that never reports CLEARED after the max hold, so other phases are served again', () => {
+    const sim = new Sim();
+    sim.arrive('EAST', 'EMERGENCY', 'amb-lost');
+    sim.arrive('NORTH');
+    sim.advance(20_000);
+    expect(sim.state.mode).toBe('EMERGENCY');
+    expect(sim.green().sort()).toEqual(['EAST', 'WEST']);
+
+    sim.advance(120_000); // CLEARED never arrives
+    expect(sim.state.mode).toBe('AUTOMATIC');
+    expect(sim.audit.some((a) => a.type === 'EMERGENCY_HOLD_EXPIRED')).toBe(true);
+    sim.advance(20_000);
+    expect(sim.green().sort()).toEqual(['NORTH', 'SOUTH']);
+  });
 });

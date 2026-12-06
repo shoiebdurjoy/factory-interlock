@@ -40,6 +40,7 @@ export interface Timing {
   starvationMs: number; // oldest vehicle waiting longer than this => starvation boost
   manualDefaultMs: number;
   manualMaxMs: number;
+  emergencyMaxHoldMs?: number; // an emergency that never reports CLEARED is dropped after this
 }
 
 export interface Weights {

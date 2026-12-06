@@ -8,7 +8,7 @@ Backend: Node 24, TypeScript, Express 5, SQLite (`node:sqlite`). Frontend: React
 
 ```bash
 npm install
-npm test          # 35 tests
+npm test          # 36 tests
 npm run dev       # API on :4000, console on http://localhost:5173
 ```
 
@@ -90,7 +90,7 @@ priority: TRUCK 3, FORKLIFT 2, EMPLOYEE_VEHICLE 1   (EMERGENCY pre-empts instead
 - Wait time counts from whichever is later: the oldest vehicle's arrival, or the end of that phase's last green. The phase that's currently green never counts as starving.
 - From all-red, a phase with no vehicles is never given green, so an idle junction sits in all-red. A phase that's already green stays green while no one else is waiting.
 
-Emergency: an `EMERGENCY` arrival takes over. The current phase goes through yellow and all-red, then the emergency's phase gets green. Several emergencies are served in the order they arrived. A manual override that was active pauses, and comes back afterwards if it hasn't expired.
+Emergency: an `EMERGENCY` arrival takes over. The current phase goes through yellow and all-red, then the emergency's phase gets green. Several emergencies are served in the order they arrived. A manual override that was active pauses, and comes back afterwards if it hasn't expired. If an emergency vehicle's CLEARED event never arrives, it is dropped after 120s (`EMERGENCY_HOLD_EXPIRED` in the audit log), so one lost event can't hold the junction forever.
 
 Manual override:
 - The first operator to take control holds a lock. Anyone else gets `409 MANUAL_LOCKED_BY_OTHER_OPERATOR`, whether they request a different phase or try to cancel it with `RETURN_TO_AUTOMATIC`.
@@ -145,8 +145,8 @@ Done:
 - Docker image (API and console in one container) and `docker-compose.yml` with Mosquitto
 - Multiple junctions with their own phase layouts (`POST /api/junctions`)
 - Operator console: live junction view with desired vs actual lamps, queues, live scores and wait times, traffic buttons, the stress test plus a 30-vehicle load burst, manual override, controller simulator, filterable audit log
-- Tests (35):
-  - 24 engine scenario tests
+- Tests (36):
+  - 25 engine scenario tests
   - a property test (fast-check, 400 random event sequences, invariants checked after every step)
   - 7 HTTP integration tests
   - 3 MQTT tests
@@ -158,7 +158,7 @@ Bugs found along the way, each with a test now:
 - After a restart in the middle of a green, the interrupted phase could win the next green unfairly.
 
 Not done (left out to fit the time box):
-- No limit on how long an emergency holds the junction. If the CLEARED event for an emergency vehicle is lost, the junction stays in EMERGENCY. Next step: a max hold (say 120s) that logs and drops it, and a TTL for vehicles that never clear.
+- A TTL for ordinary vehicles whose CLEARED event never arrives (they stay queued; emergencies already have a limit, see above).
 - `npm audit` reports a zod 3 advisory about oversized collections. Request bodies are capped at 64 KB, so it's contained, but zod should be upgraded to v4.
 - The property test injects ACK, silent and NACK faults. OFFLINE and MISMATCH are only covered by scenario tests.
 - Auth and operator roles
