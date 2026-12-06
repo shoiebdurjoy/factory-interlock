@@ -21,6 +21,7 @@ export interface Snapshot {
     activePhase: string | null;
     nextPhase: string | null;
     stageStartedAt: number;
+    stageConfirmedAt?: number | null;
     queues: Record<string, { vehicleId: string; vehicleType: VehicleType; arrivedAt: number }[]>;
     desiredSignals: Record<string, Color>;
     actualSignals: Record<string, Actual>;

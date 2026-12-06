@@ -5,7 +5,7 @@ Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 
 
 ```bash
 npm install
-npm test          # 33 tests: engine scenarios, property-based safety, HTTP + MQTT integration
+npm test          # 34 tests: engine scenarios, property-based safety, HTTP + MQTT integration
 npm run dev       # API on :4000, console on http://localhost:5173
 ```
 
@@ -17,7 +17,7 @@ docker compose up --build
 mosquitto_pub -t factory/A/telemetry -q 1 -m '{"event_id":"m-1","junction_id":"A","direction":"NORTH","type":"VEHICLE_ARRIVED","vehicle_id":"fl-9","vehicle_type":"FORKLIFT","sequence_no":1,"timestamp":"2026-12-07T08:00:00Z"}'
 ```
 
-Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). No external services.
+Requires Node ≥ 22.13 (uses the built-in `node:sqlite`; developed on Node 24). No external services.
 
 Environment variables (all optional): `PORT` (4000), `DB_PATH` (`data/interlock.db`), `MQTT_URL` (enables MQTT ingest), `WEB_DIST` (serve the built console from the API).
 
@@ -95,7 +95,8 @@ priority: TRUCK 3, FORKLIFT 2, EMPLOYEE_VEHICLE 1   (EMERGENCY pre-empts instead
 - Each signal change is a command with an id. The controller must ACK within 2.5s.
 - On NACK, timeout, OFFLINE or a reported lamp state that doesn't match (MISMATCH), the junction goes to **DEGRADED**: through YELLOW to all-red, and holds there.
 - While degraded the engine retries every 3s. Emergencies are logged but not served (`EMERGENCY_BLOCKED_DEGRADED`), because you can't safely give green through a controller you can't trust.
-- Leaving DEGRADED needs an explicit `RETURN_TO_AUTOMATIC`, and is accepted only when the controller is online, has nothing pending, and reports an actual all-red.
+- Leaving DEGRADED needs an explicit `RETURN_TO_AUTOMATIC`, and is accepted only when the controller is online, has nothing pending, and the actual lamps match the desired ones exactly (which must be all-red).
+- Liveness: a yellow/all-red stage only advances once its lamps are confirmed. If it is unconfirmed and nothing is in flight, the command is resent every 3s in every mode, so a junction can't sit in an unconfirmed yellow forever.
 - A late ACK for a superseded command is ignored (`CONTROLLER_RESPONSE_STALE`).
 
 The console shows **desired** (what we commanded) and **actual** (what the controller confirmed) lamps side by side. An approach whose two lamps disagree is highlighted.
@@ -122,7 +123,8 @@ Covered by an integration test that writes state, throws the service away, and b
 - One controller per junction. The real controller is behind a `ControllerAdapter` interface, and the repo ships a simulator with switchable behaviours (AUTO_ACK, MANUAL, NACK, OFFLINE, DELAYED_ACK, MISMATCH).
 - No authentication. `operator_id` is trusted as sent. A real deployment would put auth in front of it and take the operator from the token.
 - The controller-simulator endpoints (`/api/controller/*`) exist for the demo. With a real controller they would not be mounted, because anyone who can call them can fake an ACK.
-- Idempotency keys (`event_id`, `command_id`) are treated as globally unique, not per junction.
+- Idempotency keys (`event_id`, `command_id`) are treated as globally unique, not per junction. A repeated id returns the *original* outcome (including an original rejection) with `status: duplicate`, without comparing the body. A client that wants to retry a rejected command must send a new `command_id`. Storing a body hash and returning 409 on a mismatched reuse is a next step.
+- `timestamp` must be ISO-8601 with an offset (`Z` or `+06:00`). A local time without an offset is ambiguous, so it is rejected.
 - Telemetry validation is strict: unknown extra fields are rejected (400), so a misconfigured device fails loudly instead of being half-understood.
 - SQLite instead of Postgres. That fits a single instance. The `Store` class is the only DB code, so moving to Postgres (with `SELECT … FOR UPDATE` or keeping the version CAS) is a contained change.
 
@@ -135,11 +137,12 @@ Covered by an integration test that writes state, throws the service away, and b
 - Docker image (serves API + built console from one container) and `docker-compose.yml` with Mosquitto
 - Multiple junctions with custom phase configs (`POST /api/junctions`)
 - Operator console: live junction view (desired vs actual), queues, phase scores, traffic and stress controls, manual override, controller simulator controls, filterable audit log
-- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch), and a regression test that a late controller ACK can't shorten all-red
+- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch), and regression tests that a late controller ACK can't shorten all-red and that an unconfirmed yellow after a MISMATCH can't get stuck
 
 **A bug the property test found:** an earlier version counted vehicles waiting in the *currently green* phase as starving, so the green phase boosted its own score and could keep itself green for too long. The fix measures wait time from the end of the phase's last green, and never marks the serving phase as starving.
 
 **Not done / next steps** (left out to fit the time box)
+- Upgrade zod 3 → 4: `npm audit` flags a zod 3 memory advisory for oversized collections. It's contained here because request bodies are capped at 64 KB (`express.json({ limit: '64kb' })`), but it should be upgraded
 - Emergency hold limit: an emergency vehicle whose CLEARED event is lost keeps the junction in EMERGENCY. Next step is a max hold (e.g. 120s) that audits and drops it, plus a TTL for queued vehicles that never clear
 - The property test injects ACK, silent and NACK faults; OFFLINE and MISMATCH are covered by scenario tests only
 - AuthN/Z and operator roles

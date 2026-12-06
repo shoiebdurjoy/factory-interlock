@@ -189,7 +189,8 @@ function onCommand(ctx: Ctx, c: OperatorCommand): Outcome {
     return reject(ctx, c, 'MANUAL_LOCKED_BY_OTHER_OPERATOR', `Only ${s.manual.operatorId} can release this manual override before it expires`);
   }
   if (s.degradedReason) {
-    const healthy = s.controller.status === 'ONLINE' && !s.controller.pending && isAllRed(s.actualSignals);
+    // the lamps must physically show exactly what we want (and that must be all-red), not just "all red"
+    const healthy = s.controller.status === 'ONLINE' && !s.controller.pending && isAllRed(s.actualSignals) && signalsEqual(s.actualSignals, s.desiredSignals);
     if (!healthy) {
       return reject(ctx, c, 'CONTROLLER_NOT_HEALTHY', 'Controller must be ONLINE and confirm ALL_RED before leaving fail-safe');
     }
@@ -380,10 +381,12 @@ function checkController(ctx: Ctx): void {
     setActualUnknown(ctx);
     degrade(ctx, 'CONTROLLER_TIMEOUT');
   }
+  if (c.pending || ctx.now - c.lastSentAt < cfg.timing.controllerRetryMs) return;
   // While in fail-safe keep re-sending the safe state until the controller confirms it.
-  if (s.degradedReason && !c.pending && !signalsEqual(s.actualSignals, s.desiredSignals) && ctx.now - c.lastSentAt >= cfg.timing.controllerRetryMs) {
-    ctx.forceResend = true;
-  }
+  if (s.degradedReason && !signalsEqual(s.actualSignals, s.desiredSignals)) ctx.forceResend = true;
+  // Liveness: a clearance stage only advances once its lamps are confirmed. If nothing is in flight
+  // and it still isn't confirmed (e.g. a MISMATCH was resolved by an operator), ask again.
+  if (s.stage !== 'GREEN' && (s.stageConfirmedAt ?? null) === null) ctx.forceResend = true;
 }
 
 function degrade(ctx: Ctx, reason: string): void {

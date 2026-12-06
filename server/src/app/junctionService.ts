@@ -137,7 +137,8 @@ export class JunctionService extends EventEmitter {
       serverTime: now,
       derived: {
         stageElapsedMs: now - s.stageStartedAt,
-        stageRemainingMs: stageDuration === null ? null : Math.max(0, stageDuration - (now - s.stageStartedAt)),
+        // clearance timers run from controller confirmation; until then the full duration is still ahead
+        stageRemainingMs: stageDuration === null ? null : Math.max(0, stageDuration - (s.stageConfirmedAt == null ? 0 : now - s.stageConfirmedAt)),
         greenElapsedMs: s.stage === 'GREEN' ? now - s.greenStartedAt : null,
         manualRemainingMs: s.manual ? Math.max(0, s.manual.expiresAt - now) : null,
         phaseScores: scorePhases(s, e.config, now),

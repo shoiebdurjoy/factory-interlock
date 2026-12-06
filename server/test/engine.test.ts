@@ -280,4 +280,36 @@ describe('multi-junction configuration', () => {
     sim.advance(2_500);
     expect(sim.green()).toEqual(['AISLE_2']);
   });
+
+  it('never gets stuck in an unconfirmed YELLOW after a MISMATCH is resolved', () => {
+    const sim = new Sim();
+    const { vehicleId } = sim.arrive('NORTH');
+    sim.advance(3_000);
+    sim.clear('NORTH', vehicleId);
+    sim.arrive('NORTH');
+    sim.advance(1_000);
+    expect(sim.green().sort()).toEqual(['NORTH', 'SOUTH']);
+
+    // emergency on EAST -> yellow command; controller answers MISMATCH reporting all lamps RED
+    sim.controller = 'SILENT';
+    sim.arrive('EAST', 'EMERGENCY', 'amb-1');
+    expect(sim.state.stage).toBe('YELLOW');
+    const commandId = sim.state.controller.pending!.commandId;
+    const allRed = Object.fromEntries(Object.keys(sim.state.desiredSignals).map((d) => [d, 'RED' as const]));
+    sim.input({ kind: 'CONTROLLER_RESPONSE', response: { commandId, result: 'MISMATCH', reportedSignals: allRed } });
+    expect(sim.state.mode).toBe('DEGRADED');
+
+    // lamps show all-red but we still want yellow: that is not "healthy"
+    sim.controller = 'AUTO_ACK';
+    const early = sim.input({ kind: 'COMMAND', command: { type: 'RETURN_TO_AUTOMATIC', commandId: 'r1', operatorId: 'op' } });
+    expect(early.code).toBe('CONTROLLER_NOT_HEALTHY');
+
+    // retries bring the controller back in sync; after recovery the emergency is served
+    sim.advance(10_000);
+    const ok = sim.input({ kind: 'COMMAND', command: { type: 'RETURN_TO_AUTOMATIC', commandId: 'r2', operatorId: 'op' } });
+    expect(ok.status).toBe('ACCEPTED');
+    sim.advance(10_000);
+    expect(sim.state.mode).toBe('EMERGENCY');
+    expect(sim.green().sort()).toEqual(['EAST', 'WEST']);
+  });
 });

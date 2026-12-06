@@ -38,6 +38,7 @@ export function buildConfig(input: {
   // The clearance sequence is a hard safety invariant: never allow it to be configured shorter than spec.
   timing.yellowMs = Math.max(timing.yellowMs, DEFAULT_TIMING.yellowMs);
   timing.allRedMs = Math.max(timing.allRedMs, DEFAULT_TIMING.allRedMs);
+  if (timing.minGreenMs > timing.maxGreenMs) throw new Error('minGreenMs must not exceed maxGreenMs');
   return {
     id: input.id,
     name: input.name,
