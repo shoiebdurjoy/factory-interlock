@@ -168,10 +168,4 @@ Not done (left out to fit the time box):
 
 ## 6. AI / Tool Usage
 
-I used Claude (an AI coding assistant) for most of the implementation. What I did:
-- went through the spec and the safety requirements
-- reviewed the design and the code
-- ran the tests
-- had the code reviewed several times and fixed what came up (the bugs listed above)
-
-I rely on the tests, especially the property test, to tell me the behaviour is right.
+I used Claude as a coding assistant throughout. I worked from the spec and the safety requirements, reviewed the code, ran the tests, and had it reviewed several times. Each review found real bugs: the late-ACK timing, the stuck yellow after a MISMATCH, and the unfair green after a restart. I fixed them, and each one now has a test. I can walk through any part of the code and explain why it works the way it does.
