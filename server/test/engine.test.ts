@@ -65,7 +65,7 @@ describe('mandatory clearance sequence', () => {
 
     // from here the controller sits on the all-red command for 2.4s (just inside the ack timeout)
     sim.controller = 'SILENT';
-    while (sim.state.stage !== 'ALL_RED') sim.advance(100);
+    while ((sim.state.stage as string) !== 'ALL_RED') sim.advance(100);
     const commandId = sim.state.controller.pending!.commandId;
     sim.advance(2_400);
     expect(sim.state.stage).toBe('ALL_RED');

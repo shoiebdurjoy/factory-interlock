@@ -27,7 +27,7 @@ export const commandSchema = z.discriminatedUnion('type', [
       operator_id: id,
       phase_id: id.optional(),
       direction: direction.optional(),
-      duration_s: z.number().int().min(5).max(3600).optional(),
+      duration_s: z.number().int().min(5).max(300).optional(),
     })
     .strict(),
   z.object({ type: z.literal('RETURN_TO_AUTOMATIC'), command_id: id, operator_id: id }).strict(),

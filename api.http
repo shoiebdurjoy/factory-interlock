@@ -23,13 +23,6 @@ Content-Type: application/json
 { "event_id": "evt-001", "junction_id": "A", "direction": "NORTH", "type": "VEHICLE_ARRIVED",
   "vehicle_id": "truck-7", "vehicle_type": "TRUCK", "sequence_no": 1, "timestamp": "2026-12-07T10:00:00Z" }
 
-### emergency vehicle on EAST
-POST {{base}}/telemetry/events
-Content-Type: application/json
-
-{ "event_id": "evt-002", "junction_id": "A", "direction": "EAST", "type": "VEHICLE_ARRIVED",
-  "vehicle_id": "amb-1", "vehicle_type": "EMERGENCY", "sequence_no": 1, "timestamp": "2026-12-07T10:00:02Z" }
-
 ### manual green for EW, 60s
 POST {{base}}/junctions/A/commands
 Content-Type: application/json
@@ -42,11 +35,18 @@ Content-Type: application/json
 
 { "type": "MANUAL_GREEN_REQUEST", "command_id": "cmd-002", "operator_id": "op-2", "phase_id": "NS", "duration_s": 30 }
 
-### return to automatic
+### return to automatic (only op-1, the lock holder, can release it)
 POST {{base}}/junctions/A/commands
 Content-Type: application/json
 
 { "type": "RETURN_TO_AUTOMATIC", "command_id": "cmd-003", "operator_id": "op-1" }
+
+### emergency vehicle on EAST (pre-empts; manual requests now get 409 EMERGENCY_ACTIVE)
+POST {{base}}/telemetry/events
+Content-Type: application/json
+
+{ "event_id": "evt-002", "junction_id": "A", "direction": "EAST", "type": "VEHICLE_ARRIVED",
+  "vehicle_id": "amb-1", "vehicle_type": "EMERGENCY", "sequence_no": 1, "timestamp": "2026-12-07T10:00:02Z" }
 
 ### controller simulator: switch to manual acks
 PUT {{base}}/controller/behavior
@@ -69,4 +69,4 @@ Content-Type: application/json
   { "id": "SIDE", "directions": ["YARD"] } ] }
 
 ### audit history, filtered
-GET {{base}}/junctions/A/history?type=MANUAL&limit=50
+GET {{base}}/junctions/A/history?type=MANUAL_OVERRIDE&limit=50

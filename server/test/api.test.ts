@@ -88,6 +88,16 @@ describe('commands & junctions', () => {
     const no = await post(base, '/api/junctions/A/commands', { type: 'MANUAL_GREEN_REQUEST', command_id: 'c-2', operator_id: 'bob', phase_id: 'NS' });
     expect(no.status).toBe(409);
     expect((await no.json()).code).toBe('MANUAL_LOCKED_BY_OTHER_OPERATOR');
+
+    // bob can't take the lock away by releasing it either; alice can
+    const steal = await post(base, '/api/junctions/A/commands', { type: 'RETURN_TO_AUTOMATIC', command_id: 'c-3', operator_id: 'bob' });
+    expect(steal.status).toBe(409);
+    const release = await post(base, '/api/junctions/A/commands', { type: 'RETURN_TO_AUTOMATIC', command_id: 'c-4', operator_id: 'alice' });
+    expect(release.status).toBe(202);
+
+    // history type filter is a prefix match
+    const hist = await (await fetch(`${base}/api/junctions/A/history?type=MANUAL_OVERRIDE`)).json();
+    expect(hist.items.map((r: { type: string }) => r.type).sort()).toEqual(['MANUAL_OVERRIDE_ACCEPTED', 'MANUAL_OVERRIDE_RELEASED']);
   });
 
   it('refuses raw signal writes (only intents are accepted)', async () => {

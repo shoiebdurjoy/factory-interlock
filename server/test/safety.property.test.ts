@@ -1,5 +1,5 @@
 /**
- * Property-based safety proof: thousands of random interleavings of arrivals, clearances, emergencies,
+ * Property-based safety check: 400 random interleavings of arrivals, clearances, emergencies,
  * manual overrides, controller faults and time jumps. After EVERY step the hard invariants must hold.
  */
 import fc from 'fast-check';

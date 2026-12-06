@@ -25,7 +25,7 @@ export function ControlPanel({ snap, run, busy, disabled }: { snap: Snapshot; ru
     run(`clr-${dir}`, () => api.telemetry(jid, dir, 'VEHICLE_CLEARED', head.vehicleId, head.vehicleType));
   };
 
-  // fire a burst of concurrent arrivals + duplicate deliveries to show the mailbox serialises them
+  // fire a burst of concurrent arrivals to show the per-junction mailbox serialises them
   const stress = () =>
     run(
       'stress',
@@ -37,9 +37,9 @@ export function ControlPanel({ snap, run, busy, disabled }: { snap: Snapshot; ru
         });
         const res = await Promise.allSettled(reqs);
         const ok = res.filter((r) => r.status === 'fulfilled').length;
-        return { status: 'done', message: `${ok}/30 accepted` };
+        if (ok < 30) throw new Error(`Stress burst: only ${ok}/30 requests succeeded`);
       },
-      'Stress burst sent: 30 concurrent arrivals',
+      'Stress burst: 30/30 concurrent arrivals accepted',
     );
 
   const off = disabled;

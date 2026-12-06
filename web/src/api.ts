@@ -85,10 +85,11 @@ const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POS
 let counter = 0;
 export const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-// per-vehicle sequence numbers so arrive/clear from this console stay in order
+// Per-vehicle sequence numbers. Seeded from the clock so a "clear" after a page reload (or for a vehicle
+// that arrived via MQTT/curl) is still newer than what the server has seen.
 const seqByVehicle = new Map<string, number>();
 const nextSeq = (vehicleId: string) => {
-  const n = (seqByVehicle.get(vehicleId) ?? 0) + 1;
+  const n = Math.max((seqByVehicle.get(vehicleId) ?? 0) + 1, Date.now());
   seqByVehicle.set(vehicleId, n);
   return n;
 };

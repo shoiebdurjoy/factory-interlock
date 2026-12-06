@@ -41,8 +41,9 @@ export class JunctionService extends EventEmitter {
     private clock: () => number = Date.now,
   ) {
     super();
+    this.setMaxListeners(0); // one 'change' listener per open dashboard (SSE), removed on disconnect
     this.controller.onResponse((junctionId, response) => {
-      void this.submit(junctionId, { kind: 'CONTROLLER_RESPONSE', response }).catch(() => {});
+      void this.submit(junctionId, { kind: 'CONTROLLER_RESPONSE', response }).catch((err) => this.emit('error', err));
     });
   }
 

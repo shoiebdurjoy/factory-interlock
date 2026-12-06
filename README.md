@@ -5,7 +5,7 @@ Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 
 
 ```bash
 npm install
-npm test          # 32 tests: engine scenarios, property-based safety, HTTP + MQTT integration
+npm test          # 33 tests: engine scenarios, property-based safety, HTTP + MQTT integration
 npm run dev       # API on :4000, console on http://localhost:5173
 ```
 
@@ -18,6 +18,8 @@ mosquitto_pub -t factory/A/telemetry -q 1 -m '{"event_id":"m-1","junction_id":"A
 ```
 
 Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). No external services.
+
+Environment variables (all optional): `PORT` (4000), `DB_PATH` (`data/interlock.db`), `MQTT_URL` (enables MQTT ingest), `WEB_DIST` (serve the built console from the API).
 
 `api.http` in the repo root has a request for every endpoint (VS Code REST Client / JetBrains HTTP client).
 
@@ -66,7 +68,8 @@ Phases are groups of non-conflicting directions (default `NS = NORTH+SOUTH`, `EW
 
 Safety rules enforced in the engine (`assertSafe` runs after every transition and in the property tests):
 - At most one phase is ever non-RED. Conflicting directions are never green together.
-- GREEN is entered **only from ALL_RED**, only after the full all-red time, and only once the controller has **confirmed** an actual all-red. Desired state alone is not trusted.
+- GREEN is entered **only from ALL_RED**, and only once the controller has **confirmed** an actual all-red. Desired state alone is not trusted.
+- Yellow and all-red are timed **from the controller's confirmation**, not from when the command was sent, so a slow ACK can't shorten what drivers actually see. (In fail-safe, yellow runs from command time, because moving toward all-red is always the safe direction.)
 - Yellow and all-red can't be configured shorter than the spec (5s / 2s).
 - Every way out of GREEN goes through YELLOW, including emergency pre-emption and the fail-safe.
 
@@ -82,11 +85,11 @@ priority: TRUCK 3, FORKLIFT 2, EMPLOYEE_VEHICLE 1   (EMERGENCY pre-empts instead
 
 - Min green 8s, max green 40s. Between those, the green phase is switched only when another phase beats it by a hysteresis margin of 2, which stops flapping.
 - Wait time is measured from max(oldest arrival, end of that phase's last green). The phase currently green is never "starving".
-- With no demand at all, the junction rests in all-red.
+- From all-red, a phase with no demand is never served, so an idle junction rests in all-red. A phase that is already green stays green while nobody is waiting elsewhere, and switches as soon as another phase has demand and min green has passed.
 
 **Emergency.** An `EMERGENCY` arrival pre-empts the current phase. Clearance runs through YELLOW → ALL_RED, then the emergency's phase gets green. Several emergencies are served in arrival order (FIFO). An active manual override is suspended and resumes afterwards if it hasn't expired.
 
-**Manual override.** The first operator to take control holds a lock. A different operator gets `409 MANUAL_LOCKED_BY_OTHER_OPERATOR`. Duration is clamped to 5–300s (default 60s), and the override expires on its own. The switch to the requested phase still goes through the normal clearance sequence.
+**Manual override.** The first operator to take control holds a lock. A different operator gets `409 MANUAL_LOCKED_BY_OTHER_OPERATOR`, both for a new manual request and for trying to release it with `RETURN_TO_AUTOMATIC`. Only the holder can release it early. (Leaving fail-safe is the exception: any operator may do that, once the controller is healthy.) Duration is clamped to 5–300s (default 60s), and the override expires on its own. The switch to the requested phase still goes through the normal clearance sequence.
 
 **Controller & fail-safe.**
 - Each signal change is a command with an id. The controller must ACK within 2.5s.
@@ -118,6 +121,9 @@ Covered by an integration test that writes state, throws the service away, and b
 - `sequence_no` is per vehicle (per sensor stream), not global.
 - One controller per junction. The real controller is behind a `ControllerAdapter` interface, and the repo ships a simulator with switchable behaviours (AUTO_ACK, MANUAL, NACK, OFFLINE, DELAYED_ACK, MISMATCH).
 - No authentication. `operator_id` is trusted as sent. A real deployment would put auth in front of it and take the operator from the token.
+- The controller-simulator endpoints (`/api/controller/*`) exist for the demo. With a real controller they would not be mounted, because anyone who can call them can fake an ACK.
+- Idempotency keys (`event_id`, `command_id`) are treated as globally unique, not per junction.
+- Telemetry validation is strict: unknown extra fields are rejected (400), so a misconfigured device fails loudly instead of being half-understood.
 - SQLite instead of Postgres. That fits a single instance. The `Store` class is the only DB code, so moving to Postgres (with `SELECT … FOR UPDATE` or keeping the version CAS) is a contained change.
 
 ## 5. Implementation Status & Next Steps
@@ -129,11 +135,13 @@ Covered by an integration test that writes state, throws the service away, and b
 - Docker image (serves API + built console from one container) and `docker-compose.yml` with Mosquitto
 - Multiple junctions with custom phase configs (`POST /api/junctions`)
 - Operator console: live junction view (desired vs actual), queues, phase scores, traffic and stress controls, manual override, controller simulator controls, filterable audit log
-- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch)
+- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch), and a regression test that a late controller ACK can't shorten all-red
 
 **A bug the property test found:** an earlier version counted vehicles waiting in the *currently green* phase as starving, so the green phase boosted its own score and could keep itself green for too long. The fix measures wait time from the end of the phase's last green, and never marks the serving phase as starving.
 
 **Not done / next steps** (left out to fit the time box)
+- Emergency hold limit: an emergency vehicle whose CLEARED event is lost keeps the junction in EMERGENCY. Next step is a max hold (e.g. 120s) that audits and drops it, plus a TTL for queued vehicles that never clear
+- The property test injects ACK, silent and NACK faults; OFFLINE and MISMATCH are covered by scenario tests only
 - AuthN/Z and operator roles
 - Postgres + multiple instances (would need per-junction leader election or row locks)
 - Frontend tests (only manually tested in the browser; all logic tests are on the backend)

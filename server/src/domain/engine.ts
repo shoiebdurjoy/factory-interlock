@@ -175,7 +175,7 @@ function onCommand(ctx: Ctx, c: OperatorCommand): Outcome {
     const phaseId = c.phaseId ?? (c.direction ? phaseOfDirection(cfg, c.direction) : null);
     if (!phaseId || !cfg.phases.some((p) => p.id === phaseId)) return reject(ctx, c, 'UNKNOWN_PHASE', 'phase_id or direction does not match this junction');
     if (s.manual && s.manual.operatorId !== c.operatorId && now < s.manual.expiresAt) {
-      return reject(ctx, c, 'MANUAL_LOCKED_BY_OTHER_OPERATOR', `Manual override is held by ${s.manual.operatorId} until it expires or RETURN_TO_AUTOMATIC`);
+      return reject(ctx, c, 'MANUAL_LOCKED_BY_OTHER_OPERATOR', `Manual override is held by ${s.manual.operatorId} until it expires or they release it`);
     }
     const requested = c.durationS ? c.durationS * 1000 : cfg.timing.manualDefaultMs;
     const durationMs = Math.min(Math.max(requested, 5_000), cfg.timing.manualMaxMs);
@@ -185,6 +185,9 @@ function onCommand(ctx: Ctx, c: OperatorCommand): Outcome {
   }
 
   // RETURN_TO_AUTOMATIC
+  if (!s.degradedReason && s.manual && s.manual.operatorId !== c.operatorId && now < s.manual.expiresAt) {
+    return reject(ctx, c, 'MANUAL_LOCKED_BY_OTHER_OPERATOR', `Only ${s.manual.operatorId} can release this manual override before it expires`);
+  }
   if (s.degradedReason) {
     const healthy = s.controller.status === 'ONLINE' && !s.controller.pending && isAllRed(s.actualSignals);
     if (!healthy) {

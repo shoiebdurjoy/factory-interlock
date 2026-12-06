@@ -138,7 +138,8 @@ export class Store {
     const where = ['junction_id = ?'];
     const params: (string | number)[] = [junctionId];
     if (f.type?.length) {
-      where.push(`type IN (${f.type.map(() => '?').join(',')})`);
+      // prefix match, so `MANUAL` finds MANUAL_OVERRIDE_ACCEPTED / _EXPIRED / _RELEASED
+      where.push(`(${f.type.map(() => 'instr(type, ?) = 1').join(' OR ')})`);
       params.push(...f.type);
     }
     if (f.direction) {

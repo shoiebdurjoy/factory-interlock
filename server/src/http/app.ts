@@ -36,12 +36,12 @@ export function createApp(service: JunctionService, controller: SimulatedControl
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const send = () => res.write(`event: snapshot\ndata: ${JSON.stringify(service.snapshot(id))}\n\n`);
     res.write(`event: snapshot\ndata: ${JSON.stringify(first)}\n\n`);
-    let queued = false;
+    let pending: NodeJS.Timeout | null = null;
     const onChange = (changed: string) => {
-      if (changed !== id || queued) return;
-      queued = true; // coalesce bursts (e.g. stress test) into one frame per tick
-      setTimeout(() => {
-        queued = false;
+      if (changed !== id || pending) return;
+      // coalesce bursts (e.g. stress test) into one frame per 50ms
+      pending = setTimeout(() => {
+        pending = null;
         send();
       }, 50);
     };
@@ -49,6 +49,7 @@ export function createApp(service: JunctionService, controller: SimulatedControl
     service.on('change', onChange);
     req.on('close', () => {
       clearInterval(heartbeat);
+      if (pending) clearTimeout(pending);
       service.off('change', onChange);
     });
   });
