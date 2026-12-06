@@ -4,9 +4,9 @@ import { ZodError } from 'zod';
 import type { SimulatedController } from '../app/controller.js';
 import { ConflictError, InvalidConfigError, JunctionService, NotFoundError } from '../app/junctionService.js';
 import type { Outcome } from '../domain/types.js';
-import { commandSchema, controllerAckSchema, controllerBehaviorSchema, createJunctionSchema, historyQuerySchema, telemetrySchema } from './schemas.js';
+import { commandSchema, controllerAckSchema, controllerBehaviorSchema, createJunctionSchema, historyQuerySchema, telemetrySchema, toTelemetryInput } from './schemas.js';
 
-export function createApp(service: JunctionService, controller: SimulatedController) {
+export function createApp(service: JunctionService, controller: SimulatedController, opts: { webDist?: string } = {}) {
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '64kb' }));
@@ -81,14 +81,7 @@ export function createApp(service: JunctionService, controller: SimulatedControl
   // ---- telemetry ----
   app.post('/api/telemetry/events', async (req, res) => {
     const e = telemetrySchema.parse(req.body);
-    const r = await service.submit(
-      e.junction_id,
-      {
-        kind: 'TELEMETRY',
-        event: { eventId: e.event_id, junctionId: e.junction_id, direction: e.direction, type: e.type, vehicleId: e.vehicle_id, vehicleType: e.vehicle_type, sequenceNo: e.sequence_no, timestamp: e.timestamp },
-      },
-      { kind: 'event', key: e.event_id },
-    );
+    const r = await service.submit(e.junction_id, toTelemetryInput(e), { kind: 'event', key: e.event_id });
     reply(res, r.outcome, r.duplicate);
   });
 
@@ -117,6 +110,13 @@ export function createApp(service: JunctionService, controller: SimulatedControl
     if (!service.has(b.junction_id)) throw new NotFoundError(`Junction ${b.junction_id} not found`);
     res.json(controller.setBehavior(b.junction_id, { behavior: b.behavior, latencyMs: b.latency_ms, delayMs: b.delay_ms }));
   });
+
+  // serve the built console from the same origin (used by the Docker image)
+  if (opts.webDist) {
+    const dist = opts.webDist;
+    app.use(express.static(dist));
+    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile('index.html', { root: dist }));
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'NOT_FOUND' });

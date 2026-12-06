@@ -5,8 +5,16 @@ Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 
 
 ```bash
 npm install
-npm test          # 29 tests: engine scenarios, property-based safety, HTTP integration
+npm test          # 32 tests: engine scenarios, property-based safety, HTTP + MQTT integration
 npm run dev       # API on :4000, console on http://localhost:5173
+```
+
+Or with Docker (API + console on :4000, plus a Mosquitto broker on :1883):
+
+```bash
+docker compose up --build
+# publish telemetry over MQTT to topic factory/<junction_id>/telemetry, e.g.
+mosquitto_pub -t factory/A/telemetry -q 1 -m '{"event_id":"m-1","junction_id":"A","direction":"NORTH","type":"VEHICLE_ARRIVED","vehicle_id":"fl-9","vehicle_type":"FORKLIFT","sequence_no":1,"timestamp":"2026-12-07T08:00:00Z"}'
 ```
 
 Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). No external services.
@@ -18,7 +26,7 @@ Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). No external services.
 ## 1. Architecture & Concurrency
 
 ```
- telemetry / commands / controller acks (HTTP)
+ telemetry (HTTP or MQTT) / commands / controller acks (HTTP)
                  │
           zod validation  ──► 400 / 422
                  │
@@ -117,17 +125,17 @@ Covered by an integration test that writes state, throws the service away, and b
 **Done**
 - Domain engine: stages, modes, scheduler with starvation protection, emergency pre-emption, manual override with lock and expiry, controller handshake with fail-safe, crash recovery
 - REST API with zod validation, idempotency, SSE live stream, audit history with filters
+- MQTT telemetry ingestion (bonus): optional, enabled with `MQTT_URL`. Subscribes to `factory/+/telemetry` with QoS 1 and goes through the same validation and idempotency path as HTTP, so broker redelivery is harmless. A payload whose `junction_id` doesn't match its topic is rejected.
+- Docker image (serves API + built console from one container) and `docker-compose.yml` with Mosquitto
 - Multiple junctions with custom phase configs (`POST /api/junctions`)
 - Operator console: live junction view (desired vs actual), queues, phase scores, traffic and stress controls, manual override, controller simulator controls, filterable audit log
-- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery)
+- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch)
 
 **A bug the property test found:** an earlier version counted vehicles waiting in the *currently green* phase as starving, so the green phase boosted its own score and could keep itself green for too long. The fix measures wait time from the end of the phase's last green, and never marks the serving phase as starving.
 
 **Not done / next steps** (left out to fit the time box)
-- MQTT ingestion for telemetry (the engine doesn't care about transport; this would be one more adapter calling `service.submit`)
 - AuthN/Z and operator roles
 - Postgres + multiple instances (would need per-junction leader election or row locks)
-- Docker compose
 - Frontend tests (only manually tested in the browser; all logic tests are on the backend)
 - Metrics (queue length and time-in-degraded as Prometheus gauges)
 

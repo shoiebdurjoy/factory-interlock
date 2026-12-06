@@ -79,3 +79,11 @@ export const historyQuerySchema = z.object({
   before_id: z.coerce.number().int().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
+
+export type TelemetryBody = z.infer<typeof telemetrySchema>;
+
+/** Same mapping for every transport (HTTP, MQTT) so they share validation and idempotency. */
+export const toTelemetryInput = (e: TelemetryBody) => ({
+  kind: 'TELEMETRY' as const,
+  event: { eventId: e.event_id, junctionId: e.junction_id, direction: e.direction, type: e.type, vehicleId: e.vehicle_id, vehicleType: e.vehicle_type, sequenceNo: e.sequence_no, timestamp: e.timestamp },
+});
