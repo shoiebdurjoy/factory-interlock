@@ -59,6 +59,7 @@ export function createInitialState(cfg: JunctionConfig, now: number): EngineResu
     activePhase: null,
     nextPhase: null,
     stageStartedAt: now,
+    stageConfirmedAt: null,
     greenStartedAt: now,
     createdAt: now,
     lastGreenEndedAt: {},
@@ -225,6 +226,8 @@ function onControllerResponse(ctx: Ctx, r: ControllerResponse): Outcome {
 
   if (r.result === 'ACK') {
     s.actualSignals = { ...pending.signals };
+    // the lamps for this clearance stage are now physically showing: start the safety timer from here
+    if (s.stage !== 'GREEN' && sameSignals(pending.signals, s.desiredSignals)) s.stageConfirmedAt = ctx.now;
     ctx.log('CONTROLLER_ACK', { commandId: pending.commandId, signals: pending.signals });
     return ACCEPTED;
   }
@@ -269,14 +272,18 @@ function advance(ctx: Ctx): void {
     checkManualExpiry(ctx);
     resolveMode(ctx);
 
-    const elapsed = ctx.now - s.stageStartedAt;
+    // Yellow and all-red are timed from the controller's confirmation, not from when we sent the command,
+    // so a slow ACK can't shorten what drivers actually see. In fail-safe we can't wait on a controller we
+    // don't trust; moving toward all-red is always the safe direction, so yellow runs from command time there.
+    const confirmed = s.stageConfirmedAt ?? null;
     if (s.stage === 'YELLOW') {
-      if (elapsed >= cfg.timing.yellowMs) setStage(ctx, 'ALL_RED');
+      const from = confirmed ?? (s.mode === 'DEGRADED' ? s.stageStartedAt : null);
+      if (from !== null && ctx.now - from >= cfg.timing.yellowMs) setStage(ctx, 'ALL_RED');
     } else if (s.stage === 'ALL_RED') {
       const target = s.mode === 'DEGRADED' ? null : targetFromAllRed(ctx);
       s.nextPhase = target;
-      // GREEN only after the full all-red time AND a controller-confirmed all-red (desired vs actual).
-      if (target && elapsed >= cfg.timing.allRedMs && isAllRed(s.actualSignals) && !s.controller.pending) {
+      // GREEN only after a full all-red that the controller has confirmed (desired vs actual).
+      if (target && confirmed !== null && ctx.now - confirmed >= cfg.timing.allRedMs && isAllRed(s.actualSignals) && !s.controller.pending) {
         enterGreen(ctx, target);
       }
     } else {
@@ -323,6 +330,7 @@ function setStage(ctx: Ctx, stage: Stage): void {
   const from = s.stage;
   s.stage = stage;
   s.stageStartedAt = ctx.now;
+  s.stageConfirmedAt = null;
   ctx.log('STAGE_CHANGED', { from, to: stage, phase: s.activePhase, next: s.nextPhase });
 }
 
@@ -439,5 +447,10 @@ function signalsEqual(a: Record<string, string>, b: Record<string, string>): boo
 }
 
 function keyOf(s: JunctionState): string {
-  return [s.stage, s.activePhase, s.mode, s.stageStartedAt, s.controller.pending?.commandId ?? '', s.degradedReason ?? '', s.manual?.commandId ?? ''].join('|');
+  return [s.stage, s.activePhase, s.mode, s.stageStartedAt, s.stageConfirmedAt ?? '', s.controller.pending?.commandId ?? '', s.degradedReason ?? '', s.manual?.commandId ?? ''].join('|');
+}
+
+function sameSignals(a: Signals, b: Signals): boolean {
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
 }

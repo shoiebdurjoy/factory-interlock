@@ -109,6 +109,8 @@ export interface JunctionState {
   /** Where we intend to go next (display only; recomputed at ALL_RED exit). */
   nextPhase: string | null;
   stageStartedAt: number;
+  /** When the controller confirmed the lamps for the current YELLOW/ALL_RED stage. Safety timers run from here. */
+  stageConfirmedAt?: number | null;
   greenStartedAt: number;
   createdAt: number;
   /** When each phase's last green ended — waiting is measured from here, not from arrival. */

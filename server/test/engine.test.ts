@@ -53,6 +53,32 @@ describe('mandatory clearance sequence', () => {
     expect(sim.green()).toEqual([]);
     expect(sim.state.mode).toBe('DEGRADED');
   });
+
+  it('times all-red from the controller confirmation, so a late ACK cannot shorten it', () => {
+    const sim = new Sim();
+    const { vehicleId } = sim.arrive('NORTH');
+    sim.advance(3_000);
+    sim.arrive('EAST');
+    sim.clear('NORTH', vehicleId);
+    while (sim.state.stage !== 'YELLOW') sim.advance(100);
+    sim.advance(100); // yellow acked
+
+    // from here the controller sits on the all-red command for 2.4s (just inside the ack timeout)
+    sim.controller = 'SILENT';
+    while (sim.state.stage !== 'ALL_RED') sim.advance(100);
+    const commandId = sim.state.controller.pending!.commandId;
+    sim.advance(2_400);
+    expect(sim.state.stage).toBe('ALL_RED');
+    sim.input({ kind: 'CONTROLLER_RESPONSE', response: { commandId, result: 'ACK' } });
+    sim.controller = 'AUTO_ACK';
+
+    // old behaviour went GREEN right here; the lamps must show all-red for the full 2s first
+    expect(sim.green()).toEqual([]);
+    sim.advance(1_900);
+    expect(sim.green()).toEqual([]);
+    sim.advance(300);
+    expect(sim.green().sort()).toEqual(['EAST', 'WEST']);
+  });
 });
 
 describe('telemetry ingestion', () => {
