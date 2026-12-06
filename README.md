@@ -5,7 +5,7 @@ Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 
 
 ```bash
 npm install
-npm test          #  tests: engine scenarios, property-based safety, HTTP + MQTT integration
+npm test          # 35 tests: engine scenarios, property-based safety, HTTP + MQTT integration
 npm run dev       # API on :4000, console on http://localhost:5173
 ```
 
