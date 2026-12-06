@@ -19,7 +19,7 @@ export interface PhaseScore {
  *
  * waitSeconds(P) = now - max(oldest arrival in P, end of P's last green). A phase that is currently
  * GREEN is being served, so it is never "starving" (otherwise unserved queues would let the green
- * phase boost itself forever — a bug the property tests caught).
+ * phase boost itself forever; the property test caught that).
  * Deterministic: pure function of (state, config, now). Ties go to the earlier phase in config.
  */
 export function scorePhases(s: JunctionState, cfg: JunctionConfig, now: number): PhaseScore[] {

@@ -51,12 +51,12 @@ export function App() {
     try {
       const res = (await fn()) as { status?: string; code?: string; message?: string } | undefined;
       if (res?.status === 'ignored') setNotice({ kind: 'info', text: `Ignored: ${res.code}` });
-      else if (res?.status === 'duplicate') setNotice({ kind: 'info', text: 'Duplicate request — already applied' });
+      else if (res?.status === 'duplicate') setNotice({ kind: 'info', text: 'Duplicate request, already applied' });
       else if (res?.status === 'summary' && res.message) setNotice({ kind: 'info', text: res.message });
       else if (success) setNotice({ kind: 'info', text: success });
     } catch (e) {
       const err = e as ApiError;
-      setNotice({ kind: 'error', text: err.code && err.code !== 'ERROR' ? `${err.code} — ${err.message}` : err.message });
+      setNotice({ kind: 'error', text: err.code && err.code !== 'ERROR' ? `${err.code}: ${err.message}` : err.message });
     } finally {
       setBusy((b) => ({ ...b, [key]: false }));
     }
@@ -77,7 +77,7 @@ export function App() {
         <JunctionBar junctions={junctions} selected={selected} onSelect={setSelected} onCreated={async (id) => { await refreshJunctions(); setSelected(id); }} run={run} />
       </header>
 
-      {link === 'offline' && <div className="banner banner-error">Backend offline — retrying. Controls are disabled until the connection is back.</div>}
+      {link === 'offline' && <div className="banner banner-error">Backend offline, retrying. Controls are disabled until the connection is back.</div>}
       {notice && (
         <div className={`banner ${notice.kind === 'error' ? 'banner-error' : 'banner-info'}`} role="status">
           {notice.text}

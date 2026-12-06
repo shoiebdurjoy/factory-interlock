@@ -25,7 +25,7 @@ export class InvalidConfigError extends Error {}
 /**
  * Application layer: owns one serial mailbox per junction (actor style).
  *
- * Every input for a junction — telemetry, operator commands, controller responses and timer ticks —
+ * Every input for a junction (telemetry, operator commands, controller responses, timer ticks)
  * is chained onto that junction's mailbox, so they are applied strictly one after another. The engine
  * call + DB commit inside a turn is synchronous, so no other input can interleave with it. On top of
  * that the DB update is a compare-and-swap on `version`, which would catch a second writer process.

@@ -1,14 +1,9 @@
-/**
- * Bay Interlock domain engine — a pure, deterministic state machine.
- *
- *   process(state, config, input, now) -> { state', effects[], audit[], outcome }
- *
- * - No I/O, no timers, no Date.now(): time is an argument, so tests drive a fake clock.
- * - The runtime calls process() for every telemetry event, operator command, controller response
- *   and a periodic TICK (timers are evaluated on ticks => no blocking sleep anywhere).
- * - Every change of desired signals passes through assertSafe() and is emitted as a SEND_SIGNALS
- *   effect; GREEN is only ever entered from a *confirmed* ALL_RED (actual signals all RED).
- */
+// Junction state machine. process(state, config, input, now) -> { state, effects, audit, outcome }
+//
+// Pure: no I/O, no timers, no Date.now(). Time is passed in, so tests can use a fake clock.
+// The service calls it for every event, command, controller response, and a periodic TICK.
+// Every signal change goes through assertSafe(), and GREEN is only entered from an ALL_RED
+// that the controller has confirmed.
 import { allDirections, phaseOfDirection } from './config.js';
 import { decideWhileGreen, pickFromAllRed } from './scheduler.js';
 import {
@@ -240,7 +235,7 @@ function onControllerResponse(ctx: Ctx, r: ControllerResponse): Outcome {
     degrade(ctx, 'CONTROLLER_NACK');
     return ACCEPTED;
   }
-  // MISMATCH: controller executed *something* else — desired and actual diverged.
+  // MISMATCH: the controller did something else, so desired and actual no longer agree.
   s.actualSignals = { ...(r.reportedSignals ?? s.actualSignals) };
   ctx.log('CONTROLLER_STATE_MISMATCH', { commandId: pending.commandId, desired: pending.signals, actual: s.actualSignals });
   degrade(ctx, 'ACTUAL_STATE_MISMATCH');

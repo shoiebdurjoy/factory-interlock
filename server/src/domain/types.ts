@@ -4,7 +4,7 @@
  * so the whole state machine can be unit/property tested with a fake clock.
  */
 
-export type Direction = string; // e.g. "NORTH" — junction-configurable, never hardcoded
+export type Direction = string; // e.g. "NORTH"; each junction defines its own
 export type SignalColor = 'GREEN' | 'YELLOW' | 'RED';
 export type ActualColor = SignalColor | 'UNKNOWN';
 export type Signals = Record<Direction, SignalColor>;
@@ -62,7 +62,7 @@ export interface QueuedVehicle {
   vehicleId: string;
   vehicleType: VehicleType;
   eventId: string;
-  arrivedAt: number; // server receive time (ms) — used for wait-time scoring
+  arrivedAt: number; // server receive time (ms), used for wait-time scoring
   eventTimestamp: string; // client-reported timestamp, kept for audit
 }
 
@@ -113,7 +113,7 @@ export interface JunctionState {
   stageConfirmedAt?: number | null;
   greenStartedAt: number;
   createdAt: number;
-  /** When each phase's last green ended — waiting is measured from here, not from arrival. */
+  /** When each phase's last green ended. Waiting is measured from here, not from arrival. */
   lastGreenEndedAt: Record<string, number>;
   queues: Record<Direction, QueuedVehicle[]>;
   vehicles: Record<string, VehicleRecord>;
