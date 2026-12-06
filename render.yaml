@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: factory-interlock
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_PATH
+        value: /tmp/interlock.db

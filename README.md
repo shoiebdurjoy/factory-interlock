@@ -23,6 +23,8 @@ docker compose up --build
 mosquitto_pub -t factory/A/telemetry -q 1 -m '{"event_id":"m-1","junction_id":"A","direction":"NORTH","type":"VEHICLE_ARRIVED","vehicle_id":"fl-9","vehicle_type":"FORKLIFT","sequence_no":1,"timestamp":"2026-12-07T08:00:00Z"}'
 ```
 
+There's a `render.yaml` for deploying the Docker image to Render. On the free plan the SQLite file is not persistent, so a redeploy starts with a fresh junction.
+
 Optional env vars: `PORT` (default 4000), `DB_PATH` (default `data/interlock.db`), `MQTT_URL` (turns on MQTT ingest), `WEB_DIST` (serve the built console from the API).
 
 `api.http` has a sample request for every endpoint. It works with the VS Code REST Client or the JetBrains HTTP client.
