@@ -5,7 +5,7 @@ Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 
 
 ```bash
 npm install
-npm test          # 34 tests: engine scenarios, property-based safety, HTTP + MQTT integration
+npm test          #  tests: engine scenarios, property-based safety, HTTP + MQTT integration
 npm run dev       # API on :4000, console on http://localhost:5173
 ```
 
@@ -17,7 +17,7 @@ docker compose up --build
 mosquitto_pub -t factory/A/telemetry -q 1 -m '{"event_id":"m-1","junction_id":"A","direction":"NORTH","type":"VEHICLE_ARRIVED","vehicle_id":"fl-9","vehicle_type":"FORKLIFT","sequence_no":1,"timestamp":"2026-12-07T08:00:00Z"}'
 ```
 
-Requires Node ≥ 22.13 (uses the built-in `node:sqlite`; developed on Node 24). No external services.
+Requires **Node ≥ 22.13** (uses the built-in `node:sqlite`; developed on Node 24). On Node 20 the server won't start, so use the Docker route below instead. Node prints a one-line `ExperimentalWarning` for `node:sqlite`; that's expected. No external services.
 
 Environment variables (all optional): `PORT` (4000), `DB_PATH` (`data/interlock.db`), `MQTT_URL` (enables MQTT ingest), `WEB_DIST` (serve the built console from the API).
 
@@ -136,8 +136,8 @@ Covered by an integration test that writes state, throws the service away, and b
 - MQTT telemetry ingestion (bonus): optional, enabled with `MQTT_URL`. Subscribes to `factory/+/telemetry` with QoS 1 and goes through the same validation and idempotency path as HTTP, so broker redelivery is harmless. A payload whose `junction_id` doesn't match its topic is rejected.
 - Docker image (serves API + built console from one container) and `docker-compose.yml` with Mosquitto
 - Multiple junctions with custom phase configs (`POST /api/junctions`)
-- Operator console: live junction view (desired vs actual), queues, phase scores, traffic and stress controls, manual override, controller simulator controls, filterable audit log
-- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch), and regression tests that a late controller ACK can't shorten all-red and that an unconfirmed yellow after a MISMATCH can't get stuck
+- Operator console: live junction view (desired vs actual), queues, live phase scores and wait times, traffic controls, a **concurrent stress test** (one click fires a truck, a forklift, an emergency, two conflicting manual overrides and a duplicate delivery at the same instant, then shows how each was arbitrated) plus a 30-arrival load burst, manual override, controller simulator controls, filterable audit log
+- Tests: 24 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery), MQTT ingest tests (redelivery, bad payloads, topic mismatch), and regression tests that a late controller ACK can't shorten all-red and that an unconfirmed yellow after a MISMATCH can't get stuck, and that a restart mid-green doesn't hand the interrupted phase an unfair second green
 
 **A bug the property test found:** an earlier version counted vehicles waiting in the *currently green* phase as starving, so the green phase boosted its own score and could keep itself green for too long. The fix measures wait time from the end of the phase's last green, and never marks the serving phase as starving.
 

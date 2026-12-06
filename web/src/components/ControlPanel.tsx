@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, uid, VEHICLE_TYPES, type Snapshot, type VehicleType } from '../api';
+import { api, uid, VEHICLE_TYPES, type ApiError, type Snapshot, type VehicleType } from '../api';
 
 type Run = (key: string, fn: () => Promise<unknown>, success?: string) => Promise<void>;
 const BEHAVIORS = ['AUTO_ACK', 'MANUAL', 'NACK', 'OFFLINE', 'DELAYED_ACK', 'MISMATCH'];
@@ -25,22 +25,38 @@ export function ControlPanel({ snap, run, busy, disabled }: { snap: Snapshot; ru
     run(`clr-${dir}`, () => api.telemetry(jid, dir, 'VEHICLE_CLEARED', head.vehicleId, head.vehicleType));
   };
 
-  // fire a burst of concurrent arrivals to show the per-junction mailbox serialises them
+  // Mixed burst fired at the same instant: truck + forklift + emergency, two operators asking for
+  // conflicting manual greens, and a duplicate delivery. The per-junction mailbox serialises them;
+  // the summary shows how each one was arbitrated.
   const stress = () =>
-    run(
-      'stress',
-      async () => {
-        const reqs = Array.from({ length: 30 }, (_, i) => {
-          const d = dirs[i % dirs.length];
-          const t = VEHICLE_TYPES[1 + (i % 3)];
-          return api.telemetry(jid, d, 'VEHICLE_ARRIVED', uid('stress'), t);
-        });
-        const res = await Promise.allSettled(reqs);
-        const ok = res.filter((r) => r.status === 'fulfilled').length;
-        if (ok < 30) throw new Error(`Stress burst: only ${ok}/30 requests succeeded`);
-      },
-      'Stress burst: 30/30 concurrent arrivals accepted',
-    );
+    run('stress', async () => {
+      const [p1, p2] = snap.config.phases;
+      const truck = api.telemetryBody(jid, dirs[0], 'VEHICLE_ARRIVED', uid('trk'), 'TRUCK');
+      const labelled: [string, Promise<{ status: string; code?: string }>][] = [
+        ['truck', api.sendTelemetry(truck)],
+        ['truck (duplicate)', api.sendTelemetry(truck)],
+        ['forklift', api.telemetry(jid, dirs[1 % dirs.length], 'VEHICLE_ARRIVED', uid('fl'), 'FORKLIFT')],
+        ['emergency', api.telemetry(jid, p2.directions[0], 'VEHICLE_ARRIVED', uid('amb'), 'EMERGENCY')],
+        [`manual ${p1.id} (op-A)`, api.manualGreen(jid, 'op-A', p1.id, 30)],
+        [`manual ${p2.id} (op-B)`, api.manualGreen(jid, 'op-B', p2.id, 30)],
+      ];
+      const results = await Promise.allSettled(labelled.map(([, p]) => p));
+      const lines = results.map((r, i) => {
+        const label = labelled[i][0];
+        if (r.status === 'fulfilled') return `${label}: ${r.value.status}${r.value.code ? ` (${r.value.code})` : ''}`;
+        const err = r.reason as ApiError;
+        return `${label}: rejected (${err.code})`;
+      });
+      return { status: 'summary', message: `Mixed burst → ${lines.join(' · ')}` };
+    });
+
+  // plain load burst: 30 concurrent arrivals, exact queue counts afterwards
+  const load = () =>
+    run('load', async () => {
+      const reqs = Array.from({ length: 30 }, (_, i) => api.telemetry(jid, dirs[i % dirs.length], 'VEHICLE_ARRIVED', uid('load'), VEHICLE_TYPES[1 + (i % 3)]));
+      const ok = (await Promise.allSettled(reqs)).filter((r) => r.status === 'fulfilled').length;
+      return { status: 'summary', message: `Load burst: ${ok}/30 concurrent arrivals accepted` };
+    });
 
   const off = disabled;
   return (
@@ -69,9 +85,14 @@ export function ControlPanel({ snap, run, busy, disabled }: { snap: Snapshot; ru
           </div>
         ))}
       </div>
-      <button className="wide" disabled={off || busy.stress} onClick={stress}>
-        Concurrent stress test (30 events)
-      </button>
+      <div className="row">
+        <button className="wide" disabled={off || busy.stress} onClick={stress} title="Truck + forklift + emergency + two conflicting manual overrides + a duplicate, all at once">
+          Concurrent stress test (mixed burst)
+        </button>
+        <button className="wide" disabled={off || busy.load} onClick={load}>
+          Load burst (30 arrivals)
+        </button>
+      </div>
 
       <h2>Manual override</h2>
       <div className="row">
@@ -114,7 +135,7 @@ export function ControlPanel({ snap, run, busy, disabled }: { snap: Snapshot; ru
       {behavior === 'MANUAL' && (
         <div className="row">
           {(['ACK', 'NACK', 'OFFLINE', 'DELAYED_ACK', 'MISMATCH'] as const).map((r) => (
-            <button key={r} disabled={off || !snap.state.controller.pending || busy[`ack-${r}`]} onClick={() => run(`ack-${r}`, () => api.controllerAck(jid, r))}>
+            <button key={r} disabled={off || (r !== 'OFFLINE' && !snap.state.controller.pending) || busy[`ack-${r}`]} onClick={() => run(`ack-${r}`, () => api.controllerAck(jid, r))}>
               {r}
             </button>
           ))}

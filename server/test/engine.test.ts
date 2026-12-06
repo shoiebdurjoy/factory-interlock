@@ -281,6 +281,9 @@ describe('multi-junction configuration', () => {
     expect(sim.green()).toEqual(['AISLE_2']);
   });
 
+});
+
+describe('regressions found in review', () => {
   it('never gets stuck in an unconfirmed YELLOW after a MISMATCH is resolved', () => {
     const sim = new Sim();
     const { vehicleId } = sim.arrive('NORTH');
@@ -311,5 +314,21 @@ describe('multi-junction configuration', () => {
     sim.advance(10_000);
     expect(sim.state.mode).toBe('EMERGENCY');
     expect(sim.green().sort()).toEqual(['EAST', 'WEST']);
+  });
+
+  it('after a restart mid-green, the interrupted phase does not get green again ahead of a waiting one', () => {
+    // same demand on both phases: the only thing deciding is how long each has waited
+    const sim = new Sim();
+    const first = sim.arrive('EAST');
+    sim.advance(3_000);
+    expect(sim.green().sort()).toEqual(['EAST', 'WEST']);
+    sim.clear('EAST', first.vehicleId);
+    sim.arrive('EAST'); // arrives first, while EW is green
+    sim.advance(1_500);
+    sim.arrive('NORTH');
+    sim.advance(1_000); // still inside EW's min green
+    sim.input({ kind: 'RECOVER' });
+    sim.advance(12_000);
+    expect(sim.green().sort()).toEqual(['NORTH', 'SOUTH']);
   });
 });

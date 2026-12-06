@@ -138,7 +138,7 @@ export class JunctionService extends EventEmitter {
       derived: {
         stageElapsedMs: now - s.stageStartedAt,
         // clearance timers run from controller confirmation; until then the full duration is still ahead
-        stageRemainingMs: stageDuration === null ? null : Math.max(0, stageDuration - (s.stageConfirmedAt == null ? 0 : now - s.stageConfirmedAt)),
+        stageRemainingMs: stageDuration === null ? null : Math.max(0, stageDuration - (timerStart(s) == null ? 0 : now - timerStart(s)!)),
         greenElapsedMs: s.stage === 'GREEN' ? now - s.greenStartedAt : null,
         manualRemainingMs: s.manual ? Math.max(0, s.manual.expiresAt - now) : null,
         phaseScores: scorePhases(s, e.config, now),
@@ -155,4 +155,10 @@ export class JunctionService extends EventEmitter {
   pendingCommandId(id: string) {
     return this.entries.get(id)?.state.controller.pending?.commandId ?? null;
   }
+}
+
+/** Mirrors the engine: clearance timers run from confirmation, except a fail-safe yellow which runs from command time. */
+function timerStart(s: JunctionState): number | null {
+  if (s.stageConfirmedAt != null) return s.stageConfirmedAt;
+  return s.degradedReason && s.stage === 'YELLOW' ? s.stageStartedAt : null;
 }

@@ -9,7 +9,8 @@ export function StatusStrip({ snap, link, serverNow }: { snap: Snapshot; link: L
   const now = serverNow();
   const stageLen = state.stage === 'YELLOW' ? config.timing.yellowMs : state.stage === 'ALL_RED' ? config.timing.allRedMs : null;
   // yellow / all-red are timed from the controller's confirmation, so the countdown starts there too
-  const confirmedAt = state.stageConfirmedAt ?? null;
+  // (a fail-safe yellow runs from command time: we don't wait on a controller we don't trust)
+  const confirmedAt = state.stageConfirmedAt ?? (state.degradedReason && state.stage === 'YELLOW' ? state.stageStartedAt : null);
   const elapsed = now - (stageLen != null ? (confirmedAt ?? now) : state.stageStartedAt);
   const waitingConfirm = stageLen != null && confirmedAt === null;
 

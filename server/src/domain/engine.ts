@@ -231,7 +231,7 @@ function onControllerResponse(ctx: Ctx, r: ControllerResponse): Outcome {
   if (r.result === 'ACK') {
     s.actualSignals = { ...pending.signals };
     // the lamps for this clearance stage are now physically showing: start the safety timer from here
-    if (s.stage !== 'GREEN' && sameSignals(pending.signals, s.desiredSignals)) s.stageConfirmedAt = ctx.now;
+    if (s.stage !== 'GREEN' && signalsEqual(pending.signals, s.desiredSignals)) s.stageConfirmedAt = ctx.now;
     ctx.log('CONTROLLER_ACK', { commandId: pending.commandId, signals: pending.signals });
     return ACCEPTED;
   }
@@ -255,6 +255,8 @@ function onRecover(ctx: Ctx): void {
   s.controller.status = 'UNKNOWN';
   setActualUnknown(ctx);
   if (s.stage === 'GREEN' || s.stage === 'YELLOW') {
+    // the interrupted green has ended: record it, or that phase looks like the longest-waiting one and wins again
+    if (s.stage === 'GREEN' && s.activePhase) s.lastGreenEndedAt[s.activePhase] = ctx.now;
     s.nextPhase = null;
     setStage(ctx, 'YELLOW'); // fresh, full-length yellow: we cannot prove how long it was already shown
   } else {
@@ -281,6 +283,8 @@ function advance(ctx: Ctx): void {
     // don't trust; moving toward all-red is always the safe direction, so yellow runs from command time there.
     const confirmed = s.stageConfirmedAt ?? null;
     if (s.stage === 'YELLOW') {
+      // keep the displayed destination current (e.g. an emergency arriving mid-yellow); it is re-decided at all-red exit anyway
+      if (s.mode === 'EMERGENCY' || s.mode === 'MANUAL') s.nextPhase = targetFromAllRed(ctx);
       const from = confirmed ?? (s.mode === 'DEGRADED' ? s.stageStartedAt : null);
       if (from !== null && ctx.now - from >= cfg.timing.yellowMs) setStage(ctx, 'ALL_RED');
     } else if (s.stage === 'ALL_RED') {
@@ -454,9 +458,4 @@ function signalsEqual(a: Record<string, string>, b: Record<string, string>): boo
 
 function keyOf(s: JunctionState): string {
   return [s.stage, s.activePhase, s.mode, s.stageStartedAt, s.stageConfirmedAt ?? '', s.controller.pending?.commandId ?? '', s.degradedReason ?? '', s.manual?.commandId ?? ''].join('|');
-}
-
-function sameSignals(a: Signals, b: Signals): boolean {
-  const keys = Object.keys(b);
-  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
 }

@@ -95,6 +95,8 @@ const nextSeq = (vehicleId: string) => {
   return n;
 };
 
+type TelemetryType = 'VEHICLE_ARRIVED' | 'VEHICLE_CLEARED';
+
 export const api = {
   listJunctions: () => request<JunctionSummary[]>('/api/junctions'),
   snapshot: (id: string) => request<Snapshot>(`/api/junctions/${id}`),
@@ -104,17 +106,19 @@ export const api = {
     Object.entries(q).forEach(([k, v]) => v !== undefined && v !== '' && p.set(k, String(v)));
     return request<{ items: AuditRow[] }>(`/api/junctions/${id}/history?${p}`);
   },
-  telemetry: (junctionId: string, direction: string, type: 'VEHICLE_ARRIVED' | 'VEHICLE_CLEARED', vehicleId: string, vehicleType: VehicleType) =>
-    post<{ status: string; code?: string }>('/api/telemetry/events', {
-      event_id: uid('evt'),
-      junction_id: junctionId,
-      direction,
-      type,
-      vehicle_id: vehicleId,
-      vehicle_type: vehicleType,
-      sequence_no: nextSeq(vehicleId),
-      timestamp: new Date().toISOString(),
-    }),
+  telemetry: (junctionId: string, direction: string, type: TelemetryType, vehicleId: string, vehicleType: VehicleType) =>
+    api.sendTelemetry(api.telemetryBody(junctionId, direction, type, vehicleId, vehicleType)),
+  sendTelemetry: (body: Record<string, unknown>) => post<{ status: string; code?: string }>('/api/telemetry/events', body),
+  telemetryBody: (junctionId: string, direction: string, type: TelemetryType, vehicleId: string, vehicleType: VehicleType) => ({
+    event_id: uid('evt'),
+    junction_id: junctionId,
+    direction,
+    type,
+    vehicle_id: vehicleId,
+    vehicle_type: vehicleType,
+    sequence_no: nextSeq(vehicleId),
+    timestamp: new Date().toISOString(),
+  }),
   manualGreen: (junctionId: string, operatorId: string, phaseId: string, durationS: number) =>
     post<{ status: string }>(`/api/junctions/${junctionId}/commands`, { type: 'MANUAL_GREEN_REQUEST', command_id: uid('cmd'), operator_id: operatorId, phase_id: phaseId, duration_s: durationS }),
   returnToAuto: (junctionId: string, operatorId: string) =>

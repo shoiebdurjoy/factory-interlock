@@ -51,7 +51,7 @@ export function AuditLog({ junctionId, directions, version }: { junctionId: stri
             <b>{r.type}</b>
             <span>{r.direction ?? ''}</span>
             <span className="muted">{r.mode}</span>
-            <code>{JSON.stringify(r.details)}</code>
+            <code title={JSON.stringify(r.details, null, 2)}>{JSON.stringify(r.details)}</code>
           </div>
         ))}
       </div>

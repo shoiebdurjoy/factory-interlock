@@ -33,9 +33,15 @@ export function App() {
     refreshJunctions();
   }, [refreshJunctions]);
 
+  // keep the mode shown in the junction selector current
+  const mode = snap?.state.mode;
+  useEffect(() => {
+    if (mode) refreshJunctions();
+  }, [mode, refreshJunctions]);
+
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 7000 : 3500);
+    const t = setTimeout(() => setNotice(null), notice.kind === 'error' || notice.text.length > 80 ? 9000 : 3500);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -46,6 +52,7 @@ export function App() {
       const res = (await fn()) as { status?: string; code?: string; message?: string } | undefined;
       if (res?.status === 'ignored') setNotice({ kind: 'info', text: `Ignored: ${res.code}` });
       else if (res?.status === 'duplicate') setNotice({ kind: 'info', text: 'Duplicate request — already applied' });
+      else if (res?.status === 'summary' && res.message) setNotice({ kind: 'info', text: res.message });
       else if (success) setNotice({ kind: 'info', text: success });
     } catch (e) {
       const err = e as ApiError;

@@ -46,9 +46,12 @@ export function createApp(service: JunctionService, controller: SimulatedControl
       }, 50);
     };
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
+    // wait times and phase scores are derived from the clock, so refresh them even when no event changes state
+    const refresh = setInterval(send, 1_000);
     service.on('change', onChange);
     req.on('close', () => {
       clearInterval(heartbeat);
+      clearInterval(refresh);
       if (pending) clearTimeout(pending);
       service.off('change', onChange);
     });

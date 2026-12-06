@@ -20,6 +20,7 @@ export class SimulatedController implements ControllerAdapter {
   private settings = new Map<string, Settings>();
   private handler: (junctionId: string, response: ControllerResponse) => void = () => {};
   private timers = new Set<NodeJS.Timeout>();
+  private lastCommand = new Map<string, SendSignalsEffect>();
 
   constructor(private defaults: Settings = { behavior: 'AUTO_ACK', latencyMs: 250, delayMs: 4_000 }) {}
 
@@ -38,6 +39,7 @@ export class SimulatedController implements ControllerAdapter {
 
   send(cmd: SendSignalsEffect) {
     const s = this.getSettings(cmd.junctionId);
+    this.lastCommand.set(cmd.junctionId, cmd);
     const reply = (result: ControllerResponse['result'], ms = s.latencyMs, reportedSignals?: ActualSignals) =>
       this.later(ms, cmd.junctionId, { commandId: cmd.commandId, result, reportedSignals });
     switch (s.behavior) {
@@ -57,6 +59,9 @@ export class SimulatedController implements ControllerAdapter {
   }
 
   respondManually(junctionId: string, response: ControllerResponse, delayMs = 0) {
+    // a manual MISMATCH should behave like the MISMATCH behaviour: report a stuck lamp, not "nothing"
+    const last = this.lastCommand.get(junctionId);
+    if (response.result === 'MISMATCH' && !response.reportedSignals && last) response = { ...response, reportedSignals: stuckLamp(last) };
     if (delayMs > 0) this.later(delayMs, junctionId, response);
     else this.handler(junctionId, response);
   }
