@@ -1,0 +1,19 @@
+{
+  "name": "factory-interlock",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Factory Floor Traffic & Bay Interlock System — CSI Smart Tech assessment",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
+    "test": "npm test -w server",
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "npm start -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

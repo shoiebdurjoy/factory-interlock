@@ -1,0 +1,72 @@
+@base = http://localhost:4000/api
+
+### health
+GET {{base}}/health
+
+### list junctions
+GET {{base}}/junctions
+
+### snapshot
+GET {{base}}/junctions/junction-a
+
+### telemetry: truck arrives on NORTH
+POST {{base}}/telemetry/events
+Content-Type: application/json
+
+{ "event_id": "evt-001", "junction_id": "junction-a", "direction": "NORTH", "type": "VEHICLE_ARRIVED",
+  "vehicle_id": "truck-7", "vehicle_type": "TRUCK", "sequence_no": 1, "timestamp": "2026-12-07T10:00:00Z" }
+
+### same event again -> 200 duplicate
+POST {{base}}/telemetry/events
+Content-Type: application/json
+
+{ "event_id": "evt-001", "junction_id": "junction-a", "direction": "NORTH", "type": "VEHICLE_ARRIVED",
+  "vehicle_id": "truck-7", "vehicle_type": "TRUCK", "sequence_no": 1, "timestamp": "2026-12-07T10:00:00Z" }
+
+### emergency vehicle on EAST
+POST {{base}}/telemetry/events
+Content-Type: application/json
+
+{ "event_id": "evt-002", "junction_id": "junction-a", "direction": "EAST", "type": "VEHICLE_ARRIVED",
+  "vehicle_id": "amb-1", "vehicle_type": "EMERGENCY", "sequence_no": 1, "timestamp": "2026-12-07T10:00:02Z" }
+
+### manual green for EW, 60s
+POST {{base}}/junctions/junction-a/commands
+Content-Type: application/json
+
+{ "type": "MANUAL_GREEN_REQUEST", "command_id": "cmd-001", "operator_id": "op-1", "phase_id": "EW", "duration_s": 60 }
+
+### another operator -> 409 MANUAL_LOCKED_BY_OTHER_OPERATOR
+POST {{base}}/junctions/junction-a/commands
+Content-Type: application/json
+
+{ "type": "MANUAL_GREEN_REQUEST", "command_id": "cmd-002", "operator_id": "op-2", "phase_id": "NS", "duration_s": 30 }
+
+### return to automatic
+POST {{base}}/junctions/junction-a/commands
+Content-Type: application/json
+
+{ "type": "RETURN_TO_AUTOMATIC", "command_id": "cmd-003", "operator_id": "op-1" }
+
+### controller simulator: switch to manual acks
+PUT {{base}}/controller/behavior
+Content-Type: application/json
+
+{ "junction_id": "junction-a", "behavior": "MANUAL" }
+
+### controller: NACK the pending command -> DEGRADED
+POST {{base}}/controller/ack
+Content-Type: application/json
+
+{ "junction_id": "junction-a", "response": "NACK" }
+
+### create a second junction with a T-shape
+POST {{base}}/junctions
+Content-Type: application/json
+
+{ "id": "junction-b", "name": "Dock T-junction", "phases": [
+  { "id": "MAIN", "directions": ["DOCK_IN", "DOCK_OUT"] },
+  { "id": "SIDE", "directions": ["YARD"] } ] }
+
+### audit history, filtered
+GET {{base}}/junctions/junction-a/history?type=MANUAL&limit=50

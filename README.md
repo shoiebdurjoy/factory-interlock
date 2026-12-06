@@ -1,0 +1,141 @@
+# Factory Floor Traffic & Bay Interlock System
+
+Backend + operator console for a 4-way factory junction (forklifts, trucks, employee vehicles, emergency vehicles).
+Node 24 / TypeScript / Express 5 / SQLite (`node:sqlite`) on the backend, React 18 + Vite on the frontend.
+
+```bash
+npm install
+npm test          # 29 tests: engine scenarios, property-based safety, HTTP integration
+npm run dev       # API on :4000, console on http://localhost:5173
+```
+
+Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). No external services.
+
+`api.http` in the repo root has a request for every endpoint (VS Code REST Client / JetBrains HTTP client).
+
+---
+
+## 1. Architecture & Concurrency
+
+```
+ telemetry / commands / controller acks (HTTP)
+                 │
+          zod validation  ──► 400 / 422
+                 │
+   JunctionService.submit(junctionId, input)
+                 │   per-junction serial mailbox (promise chain)
+                 ▼
+   engine.process(state, cfg, input, now)  ← pure, synchronous, no I/O
+        returns { state, effects, audit[], outcome }
+                 │
+   Store.commit()  — one SQLite transaction:
+        UPDATE junction ... WHERE version = ?   (optimistic CAS)
+        INSERT audit rows (append-only, triggers block UPDATE/DELETE)
+        INSERT processed_events / processed_commands (idempotency key)
+                 │
+   effects executed after commit (SEND_SIGNALS → controller adapter)
+                 │
+   EventEmitter → SSE stream to the console
+```
+
+**Why this shape.** All safety logic lives in one pure function (`server/src/domain/engine.ts`). It has no clock, no timers and no database, so the same code is tested with a fake clock and fuzzed with property tests, and it can't race with itself.
+
+**Concurrency.**
+- Every input for a junction goes through one serial mailbox, so two requests never read the same state and both write. Different junctions run independently.
+- The engine call and the DB commit are synchronous inside the mailbox turn. Nothing can interleave between "read state" and "write state".
+- As a second line of defence, the commit is a compare-and-swap on a `version` column. If a second process ever pointed at the same DB, a stale write fails with `ConcurrencyConflict` instead of silently overwriting.
+- **Duplicates:** `event_id` and `command_id` go into `processed_events` / `processed_commands` *in the same transaction* as the state change, so a retried request is either fully applied once or answered as `duplicate`. It can never be half-applied.
+- **Out-of-order telemetry:** each vehicle has a per-vehicle `sequence_no`, and anything older than the last seen number is audited as `EVENT_STALE_IGNORED`. A `VEHICLE_CLEARED` leaves a tombstone, so a late `VEHICLE_ARRIVED` for the same vehicle can't resurrect it in the queue.
+- The console's **"Concurrent stress test"** button fires 30 arrivals at once. The integration test does the same with 40 events plus duplicate deliveries, and checks exact queue counts.
+
+**Signals are never written directly.** There is no endpoint that sets a lamp. Operators submit *requests* (manual green, return to auto), and the engine decides whether a request is safe and how to get there.
+
+## 2. Scheduling & State Machine
+
+**Stages** (per junction): `GREEN(phase) → YELLOW (5s) → ALL_RED (2s) → GREEN(next phase)`
+
+Phases are groups of non-conflicting directions (default `NS = NORTH+SOUTH`, `EW = EAST+WEST`), configurable per junction.
+
+Safety rules enforced in the engine (`assertSafe` runs after every transition and in the property tests):
+- At most one phase is ever non-RED. Conflicting directions are never green together.
+- GREEN is entered **only from ALL_RED**, only after the full all-red time, and only once the controller has **confirmed** an actual all-red. Desired state alone is not trusted.
+- Yellow and all-red can't be configured shorter than the spec (5s / 2s).
+- Every way out of GREEN goes through YELLOW, including emergency pre-emption and the fail-safe.
+
+**Modes** (derived, highest priority first): `DEGRADED > EMERGENCY > MANUAL > AUTOMATIC`
+
+**Automatic scheduling** scores each phase:
+
+```
+score = Wq·queueLength + Wp·maxPriority + Ww·oldestWaitSeconds + (starving ? Ws : 0)
+Wq = 1, Wp = 2, Ww = 0.2, Ws = 50, starvation threshold = 60 s
+priority: TRUCK 3, FORKLIFT 2, EMPLOYEE_VEHICLE 1   (EMERGENCY pre-empts instead of scoring)
+```
+
+- Min green 8s, max green 40s. Between those, the green phase is switched only when another phase beats it by a hysteresis margin of 2, which stops flapping.
+- Wait time is measured from max(oldest arrival, end of that phase's last green). The phase currently green is never "starving".
+- With no demand at all, the junction rests in all-red.
+
+**Emergency.** An `EMERGENCY` arrival pre-empts the current phase. Clearance runs through YELLOW → ALL_RED, then the emergency's phase gets green. Several emergencies are served in arrival order (FIFO). An active manual override is suspended and resumes afterwards if it hasn't expired.
+
+**Manual override.** The first operator to take control holds a lock. A different operator gets `409 MANUAL_LOCKED_BY_OTHER_OPERATOR`. Duration is clamped to 5–300s (default 60s), and the override expires on its own. The switch to the requested phase still goes through the normal clearance sequence.
+
+**Controller & fail-safe.**
+- Each signal change is a command with an id. The controller must ACK within 2.5s.
+- On NACK, timeout, OFFLINE or a reported lamp state that doesn't match (MISMATCH), the junction goes to **DEGRADED**: through YELLOW to all-red, and holds there.
+- While degraded the engine retries every 3s. Emergencies are logged but not served (`EMERGENCY_BLOCKED_DEGRADED`), because you can't safely give green through a controller you can't trust.
+- Leaving DEGRADED needs an explicit `RETURN_TO_AUTOMATIC`, and is accepted only when the controller is online, has nothing pending, and reports an actual all-red.
+- A late ACK for a superseded command is ignored (`CONTROLLER_RESPONSE_STALE`).
+
+The console shows **desired** (what we commanded) and **actual** (what the controller confirmed) lamps side by side. An approach whose two lamps disagree is highlighted.
+
+## 3. Crash Recovery
+
+State, audit log and idempotency keys are all in SQLite (WAL mode), written in one transaction per input. So after a crash the DB holds the last fully committed state. A half-applied input can't exist.
+
+On boot, `bootstrap()` loads every junction and feeds it a `RECOVER` input:
+- If the junction was GREEN or YELLOW, it starts a **fresh full YELLOW**. We don't know how long the lamps were actually showing, so it doesn't resume a partial timer.
+- Otherwise it goes to ALL_RED.
+- All *actual* signals are set to `UNKNOWN`, any pending controller command is dropped, and the current desired state is resent. Green is only possible again after the controller confirms all-red.
+- `RECOVERED_AFTER_RESTART` is written to the audit log.
+
+Timers are stored as absolute timestamps, not "remaining ms", so nothing depends on in-memory `setTimeout`s surviving.
+
+Covered by an integration test that writes state, throws the service away, and boots a new one on the same DB file.
+
+## 4. Assumptions
+
+- **Telemetry routing:** the spec's event doesn't say which junction or approach it belongs to, so `junction_id` and `direction` are required fields. An unknown junction returns 404, an unknown direction returns 422.
+- Queue time (`arrivedAt`) uses **server** time. Device timestamps are stored for audit but not trusted for fairness, because device clocks drift.
+- `sequence_no` is per vehicle (per sensor stream), not global.
+- One controller per junction. The real controller is behind a `ControllerAdapter` interface, and the repo ships a simulator with switchable behaviours (AUTO_ACK, MANUAL, NACK, OFFLINE, DELAYED_ACK, MISMATCH).
+- No authentication. `operator_id` is trusted as sent. A real deployment would put auth in front of it and take the operator from the token.
+- SQLite instead of Postgres. That fits a single instance. The `Store` class is the only DB code, so moving to Postgres (with `SELECT … FOR UPDATE` or keeping the version CAS) is a contained change.
+
+## 5. Implementation Status & Next Steps
+
+**Done**
+- Domain engine: stages, modes, scheduler with starvation protection, emergency pre-emption, manual override with lock and expiry, controller handshake with fail-safe, crash recovery
+- REST API with zod validation, idempotency, SSE live stream, audit history with filters
+- Multiple junctions with custom phase configs (`POST /api/junctions`)
+- Operator console: live junction view (desired vs actual), queues, phase scores, traffic and stress controls, manual override, controller simulator controls, filterable audit log
+- Tests: 21 engine scenario tests, a property-based safety test (fast-check, 400 random event sequences checking the invariants at every step), HTTP integration tests (validation, duplicates, concurrent burst, 409 conflict, restart recovery)
+
+**A bug the property test found:** an earlier version counted vehicles waiting in the *currently green* phase as starving, so the green phase boosted its own score and could keep itself green for too long. The fix measures wait time from the end of the phase's last green, and never marks the serving phase as starving.
+
+**Not done / next steps** (left out to fit the time box)
+- MQTT ingestion for telemetry (the engine doesn't care about transport; this would be one more adapter calling `service.submit`)
+- AuthN/Z and operator roles
+- Postgres + multiple instances (would need per-junction leader election or row locks)
+- Docker compose
+- Frontend tests (only manually tested in the browser; all logic tests are on the backend)
+- Metrics (queue length and time-in-degraded as Prometheus gauges)
+
+## 6. AI / Tool Usage
+
+I built this with an AI coding assistant (Claude) as a pair programmer, and it wrote a large share of the code. My part:
+- working through the spec and the safety requirements
+- choosing the architecture: the pure engine, the per-junction mailbox, idempotency in the same transaction, desired vs actual signals, the recovery rules
+- running and checking everything against the tests
+
+The property-based safety test is what I rely on to know the behaviour is correct, not the fact that code was generated. It caught a real starvation-scoring bug, which was then fixed (see above).
